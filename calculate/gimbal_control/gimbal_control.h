@@ -12,11 +12,13 @@
 #include <stdint.h>
 
 #ifndef GIMBAL_ACTUATION_ENABLED
-#define GIMBAL_ACTUATION_ENABLED (0)
+#define GIMBAL_ACTUATION_ENABLED (1)
 #endif
 
 #define GIMBAL_FEEDBACK_TIMEOUT_MS (20U)
 #define GIMBAL_ZERO_HEARTBEAT_MS (20U)
+
+#define GIMBAL_AXIS_COUNT (2)
 
 typedef struct {
   float yaw_speed_rpm;
@@ -29,15 +31,11 @@ typedef struct {
   control_state_e state;
   bool initialized;
   bool source_online;
-  bool yaw_online;
-  bool pitch_online;
+  bool axes_online[GIMBAL_AXIS_COUNT];
   bool zero_retry_pending;
-  float yaw_target_rpm;
-  float pitch_target_rpm;
-  int16_t yaw_feedback_rpm;
-  int16_t pitch_feedback_rpm;
-  int16_t yaw_command;
-  int16_t pitch_command;
+  float target_rpm[GIMBAL_AXIS_COUNT];
+  int16_t feedback_rpm[GIMBAL_AXIS_COUNT];
+  int16_t command[GIMBAL_AXIS_COUNT];
   err_t last_error;
   uint32_t last_step_tick;
   uint32_t last_zero_tick;

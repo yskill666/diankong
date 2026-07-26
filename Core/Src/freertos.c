@@ -25,7 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,82 +46,84 @@
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
 
+/* 栈溢出时保存的任务名，供调试器查看 */
+char overflowed_task_name[configMAX_TASK_NAME_LEN + 1] = {0};
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for dr16 */
 osThreadId_t dr16Handle;
 const osThreadAttr_t dr16_attributes = {
   .name = "dr16",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for vt13 */
 osThreadId_t vt13Handle;
 const osThreadAttr_t vt13_attributes = {
   .name = "vt13",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for vofa */
 osThreadId_t vofaHandle;
 const osThreadAttr_t vofa_attributes = {
   .name = "vofa",
-  .stack_size = 256 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for imu_can */
 osThreadId_t imu_canHandle;
 const osThreadAttr_t imu_can_attributes = {
   .name = "imu_can",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for lx824 */
 osThreadId_t lx824Handle;
 const osThreadAttr_t lx824_attributes = {
   .name = "lx824",
-  .stack_size = 256 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for I6X */
 osThreadId_t I6XHandle;
 const osThreadAttr_t I6X_attributes = {
   .name = "I6X",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for imu_485 */
 osThreadId_t imu_485Handle;
 const osThreadAttr_t imu_485_attributes = {
   .name = "imu_485",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for gimbal */
 osThreadId_t gimbalHandle;
 const osThreadAttr_t gimbal_attributes = {
   .name = "gimbal",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for chassis */
 osThreadId_t chassisHandle;
 const osThreadAttr_t chassis_attributes = {
   .name = "chassis",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
 /* Definitions for joint */
 osThreadId_t jointHandle;
 const osThreadAttr_t joint_attributes = {
   .name = "joint",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 
@@ -168,7 +170,11 @@ return 0;
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
   (void)xTask;
-  (void)pcTaskName;
+  /* 保存溢出任务名到全局变量，调试器可直接查看 overflowed_task_name */
+  if (pcTaskName != NULL) {
+    (void)strncpy(overflowed_task_name, (const char *)pcTaskName, configMAX_TASK_NAME_LEN);
+    overflowed_task_name[configMAX_TASK_NAME_LEN] = '\0';
+  }
   taskDISABLE_INTERRUPTS();
   for (;;) {
   }

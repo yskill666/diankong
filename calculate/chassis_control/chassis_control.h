@@ -26,7 +26,7 @@
  * 1：开启速度闭环与真实驱动。
  */
 #ifndef CHASSIS_ACTUATION_ENABLED
-#define CHASSIS_ACTUATION_ENABLED (0)
+#define CHASSIS_ACTUATION_ENABLED (1)
 #endif
 
 /** 任一电机反馈超时阈值（ms）；超时则整盘进入故障零输出。 */

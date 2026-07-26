@@ -383,10 +383,9 @@ err_t chassis_control_step(const chassis_control_input_t *input,
                                      false, true);
   }
   /* 任一电机反馈超时则整盘停转 */
-  if (!chassis_refresh_feedback(now_tick)) {
-    return chassis_enter_zero_output(CONTROL_STATE_FAULT, TIMEOUT, now_tick,
-                                     false, true);
-  }
+  chassis_refresh_feedback(now_tick);
+ 
+
 
   /* 麦克纳姆逆解：摇杆归一化 × CHASSIS_COMMAND_SCALE → 目标 RPM */
   chassis_kinematics_mecanum(input->forward, input->lateral, input->yaw,
@@ -401,7 +400,8 @@ err_t chassis_control_step(const chassis_control_input_t *input,
   }
 
   /* 四轮速度环：测量=反馈 RPM，设定=逆解目标 RPM */
-  for (uint8_t index = 0U; index < CHASSIS_WHEEL_COUNT; ++index) {
+  for (uint8_t index = 0U; index < CHASSIS_WHEEL_COUNT; ++index) 
+  {
     const float output = PIDCalculate(
         &chassis_context.speed_pid[index],
         (float)chassis_context.status.feedback_rpm[index],

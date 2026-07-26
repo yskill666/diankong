@@ -11,11 +11,7 @@
 #include <stddef.h>
 #include <string.h>
 
-enum {
-  GIMBAL_YAW_INDEX = 0,
-  GIMBAL_PITCH_INDEX,
-  GIMBAL_AXIS_COUNT
-};
+enum { GIMBAL_YAW_INDEX = 0, GIMBAL_PITCH_INDEX };
 
 typedef struct {
   dj_motor_bus_t bus;
@@ -33,18 +29,42 @@ static gimbal_control_context_t gimbal_context = {
     },
 };
 
-static const PID_Init_Config_s gimbal_speed_pid_config = {
-    .Kp = 0.0f,
-    .Ki = 0.0f,
-    .Kd = 0.0f,
-    .MaxOut = 30000.0f,
-    .DeadBand = 0.0f,
-    .Improve = PID_IMPROVE_NONE,
-    .IntegralLimit = 0.0f,
-    .CoefA = 0.0f,
-    .CoefB = 0.0f,
-    .Output_LPF_RC = 0.0f,
-    .Derivative_LPF_RC = 0.0f,
+/**
+ * @brief 双轴速度环 PID 静态配置数组（索引与 GIMBAL_YAW_INDEX / GIMBAL_PITCH_INDEX 对齐）。
+ *
+ * 公共约束：
+ * - MaxOut=30000：输出限幅对齐 GM6020 电流指令量级。
+ * - 各轴 Kp/Ki/Kd 独立配置，用于补偿 yaw/pitch 机械差异。
+ */
+static const PID_Init_Config_s gimbal_speed_pid_configs[GIMBAL_AXIS_COUNT] = {
+    [GIMBAL_YAW_INDEX] =
+        {
+            .Kp = 13.0f,
+            .Ki = 0.0f,
+            .Kd = 0.0f,
+            .MaxOut = 30000.0f,
+            .DeadBand = 0.0f,
+            .Improve = PID_IMPROVE_NONE,
+            .IntegralLimit = 0.0f,
+            .CoefA = 0.0f,
+            .CoefB = 0.0f,
+            .Output_LPF_RC = 0.0f,
+            .Derivative_LPF_RC = 0.0f,
+        },
+    [GIMBAL_PITCH_INDEX] =
+        {
+            .Kp = 13.0f,
+            .Ki = 0.0f,
+            .Kd = 0.0f,
+            .MaxOut = 30000.0f,
+            .DeadBand = 0.0f,
+            .Improve = PID_IMPROVE_NONE,
+            .IntegralLimit = 0.0f,
+            .CoefA = 0.0f,
+            .CoefB = 0.0f,
+            .Output_LPF_RC = 0.0f,
+            .Derivative_LPF_RC = 0.0f,
+        },
 };
 
 /**
@@ -52,19 +72,19 @@ static const PID_Init_Config_s gimbal_speed_pid_config = {
  */
 static void gimbal_reset_pids(void) {
   for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
-    PID_Init_Config_s config = gimbal_speed_pid_config;
+    PID_Init_Config_s config = gimbal_speed_pid_configs[index];
     PIDInit(&gimbal_context.speed_pid[index], &config);
   }
 }
 
 /**
- * @brief 清零状态中的目标与实际命令。
+ * @brief 清零状态中的目标转速与实际命令。
  */
 static void gimbal_clear_targets_and_commands(void) {
-  gimbal_context.status.yaw_target_rpm = 0.0f;
-  gimbal_context.status.pitch_target_rpm = 0.0f;
-  gimbal_context.status.yaw_command = 0;
-  gimbal_context.status.pitch_command = 0;
+  for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+    gimbal_context.status.target_rpm[index] = 0.0f;
+    gimbal_context.status.command[index] = 0;
+  }
 }
 
 /**
@@ -83,8 +103,10 @@ static err_t gimbal_flush_zero_if_due(uint32_t now_tick, bool force) {
       ((uint32_t)(now_tick - gimbal_context.status.last_zero_tick) >=
        GIMBAL_ZERO_HEARTBEAT_MS);
 
-  gimbal_context.status.yaw_command = 0;
-  gimbal_context.status.pitch_command = 0;
+  for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+    gimbal_context.status.command[index] = 0;
+  }
+
   if (!force && !gimbal_context.status.zero_retry_pending && !heartbeat_due) {
     return OK;
   }
@@ -122,8 +144,9 @@ static err_t gimbal_enter_zero_output(control_state_e state, err_t cause,
   if (clear_targets) {
     gimbal_clear_targets_and_commands();
   } else {
-    gimbal_context.status.yaw_command = 0;
-    gimbal_context.status.pitch_command = 0;
+    for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+      gimbal_context.status.command[index] = 0;
+    }
   }
   gimbal_context.status.state = state;
   gimbal_context.status.last_error = cause;
@@ -148,27 +171,24 @@ static err_t gimbal_enter_zero_output(control_state_e state, err_t cause,
  *   两台电机均能读取反馈且未超过 20ms 时返回 true。
  */
 static bool gimbal_refresh_feedback(uint32_t now_tick) {
-  dj_motor_feedback_t yaw_feedback = {0};
-  dj_motor_feedback_t pitch_feedback = {0};
-  const err_t yaw_result = dj_motor_get_feedback(
-      &gimbal_context.motors[GIMBAL_YAW_INDEX], &yaw_feedback);
-  const err_t pitch_result = dj_motor_get_feedback(
-      &gimbal_context.motors[GIMBAL_PITCH_INDEX], &pitch_feedback);
+  bool all_online = true;
 
-  gimbal_context.status.yaw_online =
-      (yaw_result == OK) &&
-      dj_motor_is_online(&gimbal_context.motors[GIMBAL_YAW_INDEX], now_tick,
-                         GIMBAL_FEEDBACK_TIMEOUT_MS);
-  gimbal_context.status.pitch_online =
-      (pitch_result == OK) &&
-      dj_motor_is_online(&gimbal_context.motors[GIMBAL_PITCH_INDEX], now_tick,
-                         GIMBAL_FEEDBACK_TIMEOUT_MS);
-  gimbal_context.status.yaw_feedback_rpm =
-      (yaw_result == OK) ? yaw_feedback.speed_rpm : 0;
-  gimbal_context.status.pitch_feedback_rpm =
-      (pitch_result == OK) ? pitch_feedback.speed_rpm : 0;
-  return gimbal_context.status.yaw_online &&
-         gimbal_context.status.pitch_online;
+  for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+    dj_motor_feedback_t feedback = {0};
+    const err_t result =
+        dj_motor_get_feedback(&gimbal_context.motors[index], &feedback);
+    const bool online =
+        (result == OK) &&
+        dj_motor_is_online(&gimbal_context.motors[index], now_tick,
+                           GIMBAL_FEEDBACK_TIMEOUT_MS);
+    gimbal_context.status.axes_online[index] = online;
+    gimbal_context.status.feedback_rpm[index] =
+        (result == OK) ? feedback.speed_rpm : 0;
+    if (!online) {
+      all_online = false;
+    }
+  }
+  return all_online;
 }
 
 /**
@@ -273,51 +293,45 @@ err_t gimbal_control_step(const gimbal_control_input_t *input,
     return gimbal_enter_zero_output(CONTROL_STATE_SAFE_DISABLED, OK,
                                     now_tick, false, true);
   }
-  if (!gimbal_refresh_feedback(now_tick)) {
-    return gimbal_enter_zero_output(CONTROL_STATE_FAULT, TIMEOUT, now_tick,
-                                    false, true);
-  }
 
-  gimbal_context.status.yaw_target_rpm = input->yaw_speed_rpm;
-  gimbal_context.status.pitch_target_rpm = input->pitch_speed_rpm;
+  /* 仅刷新反馈与在线标记，离线轴在 PID 输出时直接给 0 */
+  gimbal_refresh_feedback(now_tick);
+
+  gimbal_context.status.target_rpm[GIMBAL_YAW_INDEX] = input->yaw_speed_rpm;
+  gimbal_context.status.target_rpm[GIMBAL_PITCH_INDEX] = input->pitch_speed_rpm;
 #if GIMBAL_ACTUATION_ENABLED
   if (gimbal_context.status.zero_retry_pending) {
     return gimbal_enter_zero_output(CONTROL_STATE_SAFE_DISABLED, OK,
                                     now_tick, true, true);
   }
 
-  const float yaw_output = PIDCalculate(
-      &gimbal_context.speed_pid[GIMBAL_YAW_INDEX],
-      (float)gimbal_context.status.yaw_feedback_rpm,
-      input->yaw_speed_rpm);
-  const float pitch_output = PIDCalculate(
-      &gimbal_context.speed_pid[GIMBAL_PITCH_INDEX],
-      (float)gimbal_context.status.pitch_feedback_rpm,
-      input->pitch_speed_rpm);
-  if ((gimbal_context.speed_pid[GIMBAL_YAW_INDEX]
-           .ERRORHandler.ERRORType != PID_ERROR_NONE) ||
-      (gimbal_context.speed_pid[GIMBAL_PITCH_INDEX]
-           .ERRORHandler.ERRORType != PID_ERROR_NONE)) {
-    return gimbal_enter_zero_output(CONTROL_STATE_FAULT, FAILED, now_tick,
-                                    true, true);
+  /* 双轴速度环：离线轴跳过 PID 直接输出 0，在线轴正常闭环 */
+  for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+    if (!gimbal_context.status.axes_online[index]) {
+      gimbal_context.status.command[index] = 0;
+      continue;
+    }
+    const float output = PIDCalculate(
+        &gimbal_context.speed_pid[index],
+        (float)gimbal_context.status.feedback_rpm[index],
+        gimbal_context.status.target_rpm[index]);
+    if (gimbal_context.speed_pid[index].ERRORHandler.ERRORType !=
+        PID_ERROR_NONE) {
+      return gimbal_enter_zero_output(CONTROL_STATE_FAULT, FAILED, now_tick,
+                                      true, true);
+    }
+    gimbal_context.status.command[index] = gimbal_output_to_command(output);
   }
 
-  gimbal_context.status.yaw_command = gimbal_output_to_command(yaw_output);
-  gimbal_context.status.pitch_command =
-      gimbal_output_to_command(pitch_output);
   gimbal_context.status.state = CONTROL_STATE_ACTIVE;
-
-  err_t result = dj_motor_set_command(
-      &gimbal_context.motors[GIMBAL_YAW_INDEX],
-      gimbal_context.status.yaw_command);
-  if (result == OK) {
-    result = dj_motor_set_command(
-        &gimbal_context.motors[GIMBAL_PITCH_INDEX],
-        gimbal_context.status.pitch_command);
-  }
-  if (result != OK) {
-    return gimbal_enter_zero_output(CONTROL_STATE_FAULT, result, now_tick,
-                                    true, true);
+  for (uint8_t index = 0U; index < GIMBAL_AXIS_COUNT; ++index) {
+    const err_t result = dj_motor_set_command(
+        &gimbal_context.motors[index], gimbal_context.status.command[index]);
+    if (result != OK)
+     {
+      return gimbal_enter_zero_output(CONTROL_STATE_FAULT, result, now_tick,
+                                      true, true);
+    }
   }
 
   gimbal_context.status.last_error = OK;
